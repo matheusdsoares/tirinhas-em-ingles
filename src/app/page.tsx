@@ -28,12 +28,44 @@ export default function HomePage() {
   const [vocabulary, setVocabulary] = useState<VocabularyItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [quotaResetAt, setQuotaResetAt] = useState<string | null>(null);
+  const [quotaCountdown, setQuotaCountdown] = useState("");
   const [showWords, setShowWords] = useState(false);
   const [speechSpeed, setSpeechSpeed] = useState<SpeechSpeed>("slow");
 
   useEffect(() => {
     setVocabulary(readVocabulary());
+    const savedReset = window.localStorage.getItem("tirinhas-ingles:gemini-quota-reset");
+    if (savedReset && Number.isFinite(Date.parse(savedReset)) && Date.parse(savedReset) > Date.now()) {
+      setQuotaResetAt(savedReset);
+    } else if (savedReset) {
+      window.localStorage.removeItem("tirinhas-ingles:gemini-quota-reset");
+    }
   }, []);
+
+  useEffect(() => {
+    if (!quotaResetAt) {
+      setQuotaCountdown("");
+      return;
+    }
+    const updateCountdown = () => {
+      const remaining = Math.max(0, Date.parse(quotaResetAt) - Date.now());
+      if (remaining <= 0) {
+        setQuotaResetAt(null);
+        window.localStorage.removeItem("tirinhas-ingles:gemini-quota-reset");
+        setQuotaCountdown("");
+        return;
+      }
+      const totalSeconds = Math.ceil(remaining / 1000);
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      setQuotaCountdown([hours > 0 ? `${hours}h` : "", minutes > 0 ? `${minutes}min` : "", `${seconds}s`].filter(Boolean).join(" "));
+    };
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(timer);
+  }, [quotaResetAt]);
 
   const practicedCount = useMemo(
     () => vocabulary.reduce((sum, item) => sum + item.count, 0),
@@ -41,6 +73,7 @@ export default function HomePage() {
   );
 
   async function generateComic() {
+    if (quotaResetAt && Date.parse(quotaResetAt) > Date.now()) return;
     setLoading(true);
     setError("");
     setShowWords(false);
@@ -55,6 +88,13 @@ export default function HomePage() {
 
       const data: unknown = await response.json();
       if (!response.ok) {
+        if (response.status === 429 && typeof data === "object" && data && "code" in data && data.code === "GEMINI_QUOTA_EXHAUSTED") {
+          const retryAt = "retryAt" in data && typeof data.retryAt === "string" ? data.retryAt : null;
+          if (retryAt && Date.parse(retryAt) > Date.now()) {
+            setQuotaResetAt(retryAt);
+            window.localStorage.setItem("tirinhas-ingles:gemini-quota-reset", retryAt);
+          }
+        }
         const message = typeof data === "object" && data && "error" in data
           ? String(data.error)
           : "Não foi possível gerar a tirinha.";
@@ -180,10 +220,10 @@ export default function HomePage() {
 
             <button
               onClick={generateComic}
-              disabled={loading}
+              disabled={loading || Boolean(quotaResetAt && Date.parse(quotaResetAt) > Date.now())}
               className="flex min-h-[50px] items-center justify-center gap-2 rounded-2xl bg-violet-600 px-6 py-3 text-sm font-black text-white shadow-lg shadow-violet-200 transition hover:-translate-y-0.5 hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60 md:min-w-[190px]"
             >
-              {loading ? <><Loader2 size={18} className="animate-spin" /> Criando...</> : <><Sparkles size={18} /> Gerar tirinha</>}
+              {loading ? <><Loader2 size={18} className="animate-spin" /> Criando...</> : quotaResetAt && Date.parse(quotaResetAt) > Date.now() ? <><Clock3 size={18} /> Aguarde {quotaCountdown || "..."}</> : <><Sparkles size={18} /> Gerar tirinha</>}
             </button>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-slate-500">
@@ -194,8 +234,17 @@ export default function HomePage() {
         </section>
 
         {error && (
-          <div role="alert" className="mt-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">
-            {error}
+          <div role="alert" className={`mt-6 rounded-2xl border p-4 text-sm ${quotaResetAt ? "border-amber-200 bg-amber-50 text-amber-900" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
+            <p className="font-black">{quotaResetAt ? "⏳ Limite da Gemini atingido" : "Não foi possível concluir a solicitação"}</p>
+            <p className="mt-1 font-semibold">{error}</p>
+            {quotaResetAt ? (
+              <p className="mt-2 font-extrabold">
+                Nova tentativa em: <span className="tabular-nums">{quotaCountdown || "calculando..."}</span>
+                <span className="mt-1 block text-xs font-semibold opacity-80">O prazo foi informado pela resposta da API. A geração será liberada automaticamente ao fim da contagem.</span>
+              </p>
+            ) : error.includes("limite") || error.includes("cota") ? (
+              <p className="mt-2 text-xs font-semibold">A Google não informou um horário confiável para a renovação desta cota. Consulte novamente mais tarde; não vamos exibir um prazo inventado.</p>
+            ) : null}
           </div>
         )}
 
