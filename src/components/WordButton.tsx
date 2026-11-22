@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { speak } from "@/lib/speech";
+import { speak, type SpeechSpeed } from "@/lib/speech";
 import type { Palavra } from "@/types";
 
 interface Props {
   word: Palavra;
+  speechSpeed: SpeechSpeed;
 }
 
-export function WordButton({ word }: Props) {
+export function WordButton({ word, speechSpeed }: Props) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLSpanElement>(null);
 
@@ -23,7 +24,7 @@ export function WordButton({ word }: Props) {
   }, []);
 
   function handleClick() {
-    speak(word.texto.replace(/[.,!?;:]+$/g, ""));
+    void speak(word.texto.replace(/[.,!?;:]+$/g, ""), speechSpeed);
     setOpen((value) => !value);
   }
 
