@@ -8,6 +8,7 @@ import {
 import { ComicCard } from "@/components/ComicCard";
 import { addVocabularyWords, readVocabulary, type VocabularyItem } from "@/lib/storage";
 import type { Cenario, Nivel, Tirinha } from "@/types";
+import type { SpeechSpeed } from "@/lib/speech";
 
 const scenarios: Cenario[] = [
   "No restaurante",
@@ -28,6 +29,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showWords, setShowWords] = useState(false);
+  const [speechSpeed, setSpeechSpeed] = useState<SpeechSpeed>("slow");
 
   useEffect(() => {
     setVocabulary(readVocabulary());
@@ -237,8 +239,35 @@ export default function HomePage() {
               </button>
             </div>
 
+            <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-black text-slate-800">Velocidade do áudio</p>
+                <p className="mt-0.5 text-xs font-medium text-slate-500">Escolha como prefere ouvir as frases e as palavras.</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:w-[280px]">
+                <button
+                  type="button"
+                  onClick={() => setSpeechSpeed("slow")}
+                  aria-pressed={speechSpeed === "slow"}
+                  className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition ${speechSpeed === "slow" ? "bg-violet-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                >
+                  🐢 Lento · 0,75x
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpeechSpeed("normal")}
+                  aria-pressed={speechSpeed === "normal"}
+                  className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold transition ${speechSpeed === "normal" ? "bg-violet-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                >
+                  ▶ Normal · 1,0x
+                </button>
+              </div>
+            </div>
+
             <div className="grid gap-5 md:grid-cols-2">
-              {tirinha.quadros.map((quadro) => <ComicCard key={quadro.numero} quadro={quadro} />)}
+              {tirinha.quadros.map((quadro) => (
+                <ComicCard key={quadro.numero} quadro={quadro} speechSpeed={speechSpeed} />
+              ))}
             </div>
 
             <div className="mt-6 flex flex-col gap-3 rounded-[24px] border border-violet-100 bg-violet-50 p-5 sm:flex-row sm:items-center sm:justify-between">
