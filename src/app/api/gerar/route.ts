@@ -71,6 +71,70 @@ const tirinhaJsonSchema = {
   required: ["cenario", "nivel", "palavras_chave_novas", "quadros"]
 } as const;
 
+
+function parseDurationMs(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const match = value.match(/^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?$/i);
+  if (!match || !match[0]) return null;
+  const hours = Number(match[1] || 0);
+  const minutes = Number(match[2] || 0);
+  const seconds = Number(match[3] || 0);
+  const total = (hours * 3600 + minutes * 60 + seconds) * 1000;
+  return Number.isFinite(total) && total > 0 ? total : null;
+}
+
+function getQuotaWait(errorBody: string): { retryAt: string | null; estimated: boolean } {
+  try {
+    const parsed = JSON.parse(errorBody);
+    const error = parsed?.error ?? parsed;
+    const details = Array.isArray(error?.details) ? error.details : [];
+    const info = details.find((item: { [key: string]: unknown }) =>
+      String(item?.["@type"] ?? "").includes("ErrorInfo")
+    );
+    const metadata = info?.metadata ?? {};
+    const resetTimestamp = typeof metadata?.quotaResetTimeStamp === "string"
+      ? Date.parse(metadata.quotaResetTimeStamp)
+      : NaN;
+    if (Number.isFinite(resetTimestamp) && resetTimestamp > Date.now()) {
+      return { retryAt: new Date(resetTimestamp).toISOString(), estimated: false };
+    }
+
+    const resetDelay = parseDurationMs(metadata?.quotaResetDelay);
+    if (resetDelay) {
+      return { retryAt: new Date(Date.now() + resetDelay).toISOString(), estimated: false };
+    }
+
+    const message = String(error?.message ?? "");
+    const messageReset = message.match(/(?:quota|limit).{0,80}?(?:reset|renov|available).{0,30}?(?:after|in)\s+(\d+(?:\.\d+)?h)?\s*(\d+(?:\.\d+)?m)?\s*(\d+(?:\.\d+)?s)?/i)
+      ?? message.match(/(?:reset|renov).{0,30}?(?:after|in)\s+(\d+(?:\.\d+)?h)?\s*(\d+(?:\.\d+)?m)?\s*(\d+(?:\.\d+)?s)?/i);
+    if (messageReset) {
+      const duration = parseDurationMs(`${messageReset[1] || ""}${messageReset[2] || ""}${messageReset[3] || ""}`);
+      if (duration) return { retryAt: new Date(Date.now() + duration).toISOString(), estimated: false };
+    }
+
+    // RetryInfo can be misleading for daily quotas (sometimes it says only 1s).
+    const quotaFailures = details.find((item: { [key: string]: unknown }) =>
+      String(item?.["@type"] ?? "").includes("QuotaFailure")
+    );
+    const violations = Array.isArray(quotaFailures?.violations) ? quotaFailures.violations : [];
+    const isDailyQuota = violations.some((item: { [key: string]: unknown }) =>
+      /PerDay|requests_per_day|daily/i.test(String(item?.quotaId ?? "") + " " + String(item?.quotaMetric ?? ""))
+    );
+    if (!isDailyQuota) {
+      const retryInfo = details.find((item: { [key: string]: unknown }) =>
+        String(item?.["@type"] ?? "").includes("RetryInfo")
+      );
+      const retryDelay = parseDurationMs(retryInfo?.retryDelay);
+      if (retryDelay) {
+        return { retryAt: new Date(Date.now() + retryDelay).toISOString(), estimated: true };
+      }
+    }
+  } catch {
+    // Resposta de erro sem JSON válido: não inventa um prazo.
+  }
+  return { retryAt: null, estimated: false };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const apiKey = process.env.GEMINI_API_KEY || process.env.GeminiKey;
@@ -162,8 +226,14 @@ Regras obrigatórias:
       const errorBody = await response.text();
       console.error(`Gemini API error (${activeModel}):`, response.status, errorBody.slice(0, 1200));
       if (response.status === 429) {
+        const wait = getQuotaWait(errorBody);
         return NextResponse.json(
-          { error: "O limite gratuito do Gemini foi atingido. Aguarde a renovação da cota e tente novamente." },
+          {
+            error: "A cota ou o limite temporário do Gemini foi atingido.",
+            code: "GEMINI_QUOTA_EXHAUSTED",
+            retryAt: wait.retryAt,
+            retryIsEstimate: wait.estimated
+          },
           { status: 429 }
         );
       }
