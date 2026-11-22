@@ -2,7 +2,7 @@
 
 import { Headphones, Volume2 } from "lucide-react";
 import { WordButton } from "@/components/WordButton";
-import { speak } from "@/lib/speech";
+import { speak, type SpeechSpeed } from "@/lib/speech";
 import type { Quadro } from "@/types";
 
 const palettes = [
@@ -12,9 +12,12 @@ const palettes = [
   { bg: "bg-[#eaf8ef]", border: "border-[#d5ecdc]", tag: "bg-[#d9f1e1]", accent: "text-[#43845b]" }
 ];
 
-interface Props { quadro: Quadro; }
+interface Props {
+  quadro: Quadro;
+  speechSpeed: SpeechSpeed;
+}
 
-export function ComicCard({ quadro }: Props) {
+export function ComicCard({ quadro, speechSpeed }: Props) {
   const palette = palettes[(quadro.numero - 1) % palettes.length];
   const isA = quadro.papel === "personagem_a";
 
@@ -26,7 +29,7 @@ export function ComicCard({ quadro }: Props) {
         </span>
         <button
           type="button"
-          onClick={() => speak(quadro.frase_completa_en)}
+          onClick={() => void speak(quadro.frase_completa_en, speechSpeed)}
           className="flex h-10 w-10 items-center justify-center rounded-full bg-white/80 text-slate-700 shadow-sm transition hover:scale-105 hover:bg-white"
           aria-label={`Ouvir frase do quadro ${quadro.numero}`}
           title="Ouvir frase inteira"
@@ -50,7 +53,7 @@ export function ComicCard({ quadro }: Props) {
       <div className="mt-5 rounded-2xl border border-white/80 bg-white/75 px-4 py-4 shadow-sm">
         <p className="text-[1.08rem] leading-8">
           {quadro.palavras.map((word, index) => (
-            <WordButton key={`${quadro.numero}-${index}-${word.texto}`} word={word} />
+            <WordButton key={`${quadro.numero}-${index}-${word.texto}`} word={word} speechSpeed={speechSpeed} />
           ))}
         </p>
         <div className="mt-3 border-t border-slate-200/70 pt-3">
